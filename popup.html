@@ -42,11 +42,12 @@
     </div>
 
     <div class="status-card">
-        <div class="status-indicator active" id="statusIndicator"></div>
+        <div class="status-indicator loading" id="statusIndicator" aria-hidden="true"></div>
         <div class="status-info">
-            <span class="status-label">Статус</span>
-            <span class="status-value" id="statusText">Загрузка...</span>
-            <span class="event-name" id="eventName" title="">—</span>
+            <span class="status-label">Автопроверка</span>
+            <span class="status-value" id="statusText" role="status">Проверяем вкладки МТС Линк…</span>
+            <span class="status-detail" id="statusInterval"></span>
+            <span class="status-detail" id="eventName"></span>
         </div>
         <div class="stats-badge" id="confirmBadge">0</div>
     </div>

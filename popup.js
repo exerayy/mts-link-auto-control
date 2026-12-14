@@ -11,8 +11,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const isVideoEnabled = document.getElementById('isVideoEnabled');
     const tabBtns = document.querySelectorAll('.tab-btn');
     const tabContents = document.querySelectorAll('.tab-content');
+    const statusIndicator = document.getElementById('statusIndicator');
+    const statusText = document.getElementById('statusText');
+    const statusInterval = document.getElementById('statusInterval');
     const eventNameElement = document.getElementById('eventName');
     const themeToggle = document.getElementById('themeToggle');
+    const STATUS_REFRESH_MS = 2000;
+    const STATUS_RESPONSE_TIMEOUT_MS = 1000;
+    let statusesByTab = new Map();
+    let invalidatedTabs;
 
     chrome.storage.local.get({ darkTheme: false }, (data) => {
         if (data.darkTheme) {
@@ -27,43 +34,86 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.storage.local.set({ darkTheme: isDark });
     });
 
-    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request.action === 'updateStatus') {
-            updateStatusDisplay(request);
-        }
-    });
+    function renderStatus() {
+        const activeStatuses = [...statusesByTab.values()].filter(status => status.isActive);
+        const singleStatus = activeStatuses.length === 1 ? activeStatuses[0] : null;
+        const interval = singleStatus ? `Интервал: ${singleStatus.interval} сек.` : '';
+        const title = singleStatus?.pageTitle || '';
+        let label = 'Нет ответа от вкладок МТС Линк';
 
-    // Функция обновления отображения статуса
-    function updateStatusDisplay(data) {
-        const indicator = document.getElementById('statusIndicator');
-        const statusText = document.getElementById('statusText');
-
-        if (data.isActive) {
-            indicator.className = 'status-indicator active';
-            statusText.textContent = `Активен (каждые ${data.interval} сек.)`;
-        } else {
-            indicator.className = 'status-indicator inactive';
-            statusText.textContent = 'Неактивен';
+        if (activeStatuses.length > 1) {
+            label = `Автопроверка запущена · вкладок: ${activeStatuses.length}`;
+        } else if (singleStatus) {
+            label = 'Автопроверка запущена';
+        } else if (statusesByTab.size > 0) {
+            label = 'Автопроверка не запущена';
         }
 
-        if (eventNameElement && data.eventName) {
-            eventNameElement.textContent = data.eventName;
-            eventNameElement.title = data.eventName;
+        statusIndicator.className = `status-indicator ${activeStatuses.length ? 'active' : 'inactive'}`;
+        if (statusText.textContent !== label) {
+            statusText.textContent = label;
+        }
+        statusInterval.textContent = interval;
+        eventNameElement.textContent = title;
+        eventNameElement.title = title;
+    }
+
+    async function refreshStatus() {
+        const responses = new Map();
+        invalidatedTabs = new Set();
+        let timeoutId;
+
+        try {
+            const tabs = await chrome.tabs.query({});
+            const readyTabs = tabs.filter(tab =>
+                Number.isInteger(tab.id) && tab.id >= 0 &&
+                tab.status !== 'loading' && !tab.discarded && !tab.frozen
+            );
+            const requests = readyTabs.map(async tab => {
+                try {
+                    const status = await chrome.tabs.sendMessage(tab.id, { action: 'getStatus' });
+                    if (typeof status?.isActive === 'boolean') {
+                        responses.set(tab.id, status);
+                    }
+                } catch {
+                    // В обычных вкладках нет скрипта расширения.
+                }
+            });
+            await Promise.race([
+                Promise.all(requests),
+                new Promise(resolve => {
+                    timeoutId = setTimeout(resolve, STATUS_RESPONSE_TIMEOUT_MS);
+                })
+            ]);
+        } catch (error) {
+            console.warn('Не удалось получить список вкладок:', error);
+        } finally {
+            clearTimeout(timeoutId);
+        }
+
+        for (const tabId of invalidatedTabs) {
+            responses.delete(tabId);
+        }
+        invalidatedTabs = undefined;
+        // Запоздалые ответы не меняют уже отображённый результат.
+        statusesByTab = new Map(responses);
+        renderStatus();
+        setTimeout(refreshStatus, STATUS_REFRESH_MS);
+    }
+
+    function invalidateStatus(tabId) {
+        invalidatedTabs?.add(tabId);
+        if (statusesByTab.delete(tabId)) {
+            renderStatus();
         }
     }
 
-    const updateStatus = () => {
-        const indicator = document.getElementById('statusIndicator');
-        const statusText = document.getElementById('statusText');
-
-        if (modifyBodyToggle.checked) {
-            indicator.classList.remove('inactive');
-            statusText.textContent = 'Модификация активна';
-        } else {
-            indicator.classList.add('inactive');
-            statusText.textContent = 'Стандартный режим';
+    chrome.tabs.onRemoved.addListener(invalidateStatus);
+    chrome.tabs.onUpdated.addListener((tabId, changes) => {
+        if (changes.status === 'loading' || changes.discarded || changes.frozen) {
+            invalidateStatus(tabId);
         }
-    };
+    });
 
     // Табы
     tabBtns.forEach(btn => {
@@ -97,13 +147,11 @@ document.addEventListener('DOMContentLoaded', () => {
         isSoundEnabled.checked = data.isSoundEnabled;
         isVideoEnabled.checked = data.isVideoEnabled;
         bodyParams.style.display = data.modifyBody ? 'block' : 'none';
-        updateStatus();
     });
 
     // Переключение видимости параметров
     modifyBodyToggle.addEventListener('change', () => {
         bodyParams.style.display = modifyBodyToggle.checked ? 'block' : 'none';
-        updateStatus();
         saveBodySettings();
     });
 
@@ -135,29 +183,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Сохраняем интервал
-    saveIntervalBtn.addEventListener('click', () => {
-        const newInterval = parseInt(intervalInput.value);
-        if (newInterval && newInterval >= 1 && newInterval <= 3600) {
-            chrome.storage.local.set({ interval: newInterval }, () => {
-                chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-                    if (tabs[0]) {
-                        chrome.tabs.sendMessage(tabs[0].id, {
-                            action: 'updateInterval',
-                            interval: newInterval
-                        });
-                    }
-                });
-
-                const message = document.createElement('div');
-                message.className = 'saved-message show';
-                message.textContent = '✓ Интервал сохранен';
-                saveIntervalBtn.parentElement.appendChild(message);
-
-                setTimeout(() => {
-                    message.remove();
-                }, 2000);
-            });
+    saveIntervalBtn.addEventListener('click', async () => {
+        const newInterval = intervalInput.valueAsNumber;
+        if (!Number.isInteger(newInterval) || newInterval < 1 || newInterval > 3600) {
+            return;
         }
+
+        const message = document.createElement('div');
+        message.className = 'saved-message show';
+        try {
+            await chrome.storage.local.set({ interval: newInterval });
+            message.textContent = '✓ Интервал сохранён';
+        } catch (error) {
+            console.warn('Не удалось сохранить интервал:', error);
+            message.textContent = 'Не удалось сохранить интервал';
+        }
+        saveIntervalBtn.parentElement.appendChild(message);
+        setTimeout(() => message.remove(), 2000);
     });
 
     // Загружаем и отображаем историю
@@ -235,11 +277,5 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filterInvolvement').addEventListener('change', loadHistory);
     setInterval(loadHistory, 2000);
 
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (tabs[0] && tabs[0].url.includes('mts-link.ru')) {
-            chrome.tabs.sendMessage(tabs[0].id, { action: 'getStatus' });
-        } else {
-            updateStatusDisplay({ isActive: false, eventName: 'Нет подключения', interval: 0 });
-        }
-    });
+    refreshStatus();
 });

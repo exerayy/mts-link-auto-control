@@ -115,31 +115,36 @@
         });
     };
 
-    let checkInterval = DEFAULT_INTERVAL_SEC * MS_IN_SECOND;
+    let intervalSeconds = DEFAULT_INTERVAL_SEC;
     let intervalId;
 
-    chrome.storage.local.get({ interval: DEFAULT_INTERVAL_SEC }, (data) => {
-        checkInterval = data.interval * MS_IN_SECOND;
-        startInterval();
+    function setCheckInterval(seconds) {
+        const valid = Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600;
+        const newInterval = valid ? seconds : DEFAULT_INTERVAL_SEC;
+        if (intervalId !== undefined && intervalSeconds === newInterval) {
+            return;
+        }
+
+        clearInterval(intervalId);
+        intervalSeconds = newInterval;
+        intervalId = setInterval(checkAndHandle, intervalSeconds * MS_IN_SECOND);
+        console.log(`[${getTime()}] Интервал проверки: ${intervalSeconds} сек`);
+    }
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.interval) {
+            setCheckInterval(changes.interval.newValue);
+        }
     });
 
-    const startInterval = () => {
-        if (intervalId) {
-            clearInterval(intervalId);
+    chrome.storage.local.get({ interval: DEFAULT_INTERVAL_SEC }, (data) => {
+        if (intervalId === undefined) {
+            setCheckInterval(data.interval);
         }
-        intervalId = setInterval(checkAndHandle, checkInterval);
-        console.log(`[${getTime()}] Интервал проверки: ${checkInterval / MS_IN_SECOND} сек`);
-    };
+    });
 
     // Обработчик сообщений от popup
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request.action === 'updateInterval') {
-            checkInterval = request.interval * MS_IN_SECOND;
-            startInterval();
-            console.log(`[${getTime()}] Интервал обновлен: ${request.interval} сек`);
-            sendResponse({ success: true });
-        }
-
         if (request.action === 'updateBodySettings') {
             // Сохраняем настройки в storage
             chrome.storage.local.set({
@@ -157,8 +162,11 @@
         }
 
         if (request.action === 'getStatus') {
-            updateStatusInfo();
-            sendResponse({ success: true });
+            sendResponse({
+                isActive: intervalId !== undefined,
+                pageTitle: document.title,
+                interval: intervalSeconds
+            });
         }
     });
 
@@ -180,24 +188,6 @@
             });
         }
     });
-
-    // Мониторинг статуса и названия встречи
-    const updateStatusInfo = () => {
-        const eventName = document.title || 'Не найдено';
-
-        const isActive = intervalId !== undefined && intervalId !== null;
-
-        chrome.runtime.sendMessage({
-            action: 'updateStatus',
-            isActive: isActive,
-            eventName: eventName,
-            interval: checkInterval / MS_IN_SECOND
-        }).catch(() => {
-        });
-    };
-
-    updateStatusInfo();
-    setInterval(updateStatusInfo, 2 * MS_IN_SECOND);
 
     console.log(`[${getTime()}] MTS-Link Auto Control запущен`);
 })();

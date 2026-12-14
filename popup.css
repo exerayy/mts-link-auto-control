@@ -84,18 +84,16 @@ body {
 }
 
 .status-indicator.inactive {
-    background: #dc3545;
-    box-shadow: 0 0 0 4px rgba(220, 53, 69, 0.15);
-    animation: none;
+    background: #6c757d;
+    box-shadow: 0 0 0 4px rgba(108, 117, 125, 0.15);
 }
 
 .status-indicator.loading {
     background: #ffc107;
     box-shadow: 0 0 0 4px rgba(255, 193, 7, 0.15);
-    animation: pulse 1.5s infinite;
 }
 
-.event-name {
+.status-detail {
     display: block;
     font-size: 11px;
     color: #6c757d;
@@ -104,6 +102,10 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 200px;
+}
+
+.status-detail:empty {
+    display: none;
 }
 
 @keyframes pulse {
@@ -647,7 +649,7 @@ body.dark-theme .empty-message {
 }
 
 body.dark-theme .status-label,
-body.dark-theme .event-name,
+body.dark-theme .status-detail,
 body.dark-theme .unit,
 body.dark-theme .history-header,
 body.dark-theme .filter-label {
