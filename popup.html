@@ -9,10 +9,10 @@
 <body>
 <div class="container">
     <div class="header">
-        <div class="logo">
+        <div class="logo" aria-hidden="true">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="12" cy="12" r="10" stroke="#1a73e8" stroke-width="2" fill="#e8f0fe"/>
-                <path d="M8 12l3 3 5-5" stroke="#1a73e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/>
+                <path d="M8 12l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </div>
         <div class="header-text">
@@ -32,7 +32,7 @@
                 <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
             </svg>
             <label class="switch theme-slider">
-                <input type="checkbox" id="themeToggle">
+                <input type="checkbox" id="themeToggle" aria-label="Тёмная тема" disabled>
                 <span class="slider round"></span>
             </label>
             <svg class="theme-icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -41,26 +41,35 @@
         </div>
     </div>
 
-    <div class="status-card">
-        <div class="status-indicator loading" id="statusIndicator" aria-hidden="true"></div>
-        <div class="status-info">
-            <span class="status-label">Автопроверка</span>
-            <span class="status-value" id="statusText" role="status">Проверяем вкладки МТС Линк…</span>
-            <span class="status-detail" id="statusInterval"></span>
-            <span class="status-detail" id="eventName"></span>
+    <section class="status-card" aria-label="Статус автопроверки">
+        <div class="status-overview">
+            <div class="status-info">
+                <span class="status-label">Автопроверка</span>
+                <div class="status-headline">
+                    <span class="status-indicator loading" id="statusIndicator" aria-hidden="true"></span>
+                    <span class="status-value" id="statusText" role="status">Проверяем вкладки…</span>
+                </div>
+                <span class="status-detail" id="statusInterval"></span>
+                <span class="status-detail" id="eventName"></span>
+            </div>
+            <button type="button" class="btn btn-secondary" id="pauseBtn" disabled>Приостановить</button>
         </div>
-        <div class="stats-badge" id="confirmBadge">0</div>
-    </div>
+        <details class="status-tabs" id="statusTabs" hidden>
+            <summary id="statusTabCount">Вкладки МТС Линк</summary>
+            <ul id="statusTabList"></ul>
+        </details>
+        <p class="form-message is-error" id="statusMessage" role="status"></p>
+    </section>
 
     <div class="tabs">
-        <button class="tab-btn active" data-tab="settings">
+        <button class="tab-btn active" data-tab="settings" aria-controls="settingsTab" aria-pressed="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"/>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
             Настройки
         </button>
-        <button class="tab-btn" data-tab="history">
+        <button class="tab-btn" data-tab="history" aria-controls="historyTab" aria-pressed="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="8" y1="6" x2="21" y2="6"/>
                 <line x1="8" y1="12" x2="21" y2="12"/>
@@ -73,7 +82,8 @@
         </button>
     </div>
 
-    <div class="tab-content active" id="settingsTab">
+    <div class="tab-content" id="settingsTab">
+        <p class="setting-hint common-settings">Настройки общие для всех вкладок МТС Линк.</p>
         <div class="setting-group">
             <div class="setting-header">
                 <span class="setting-icon">
@@ -84,11 +94,14 @@
                 </span>
                 <h3>Интервал проверки</h3>
             </div>
-            <div class="interval-control">
-                <input type="number" id="intervalInput" min="1" max="3600" value="40">
-                <span class="unit">секунд</span>
-                <button id="saveIntervalBtn" class="btn btn-primary">Применить</button>
-            </div>
+            <form id="intervalForm" novalidate>
+                <div class="interval-control">
+                    <input type="number" id="intervalInput" min="1" max="3600" step="1" aria-label="Интервал проверки в секундах" aria-describedby="intervalMessage" disabled>
+                    <span class="unit" aria-hidden="true">секунд</span>
+                    <button id="saveIntervalBtn" class="btn btn-primary" type="submit" disabled>Применить</button>
+                </div>
+                <p class="form-message" id="intervalMessage" role="status"></p>
+            </form>
         </div>
 
         <div class="setting-group">
@@ -102,49 +115,49 @@
             </div>
             <div class="toggle-row">
                 <label class="switch">
-                    <input type="checkbox" id="modifyBodyToggle">
+                    <input type="checkbox" id="modifyBodyToggle" aria-describedby="bodyHint" disabled>
                     <span class="slider"></span>
                 </label>
-                <span class="toggle-label">Модифицировать параметры</span>
+                <label class="toggle-label" for="modifyBodyToggle">Изменять данные присутствия</label>
             </div>
-            <div id="bodyParams" class="params-list" style="display: none;">
+            <p class="setting-hint" id="bodyHint">Меняет данные в запросах статуса. Не управляет камерой, звуком или фокусом окна.</p>
+            <p class="form-message is-error" id="bodyMessage" role="status"></p>
+            <div id="bodyParams" class="params-list" hidden>
                 <label class="param-item">
-                    <input type="checkbox" id="isFocused" checked>
-                    <span class="param-name">Фокус окна</span>
-                    <span class="param-badge">isFocused</span>
+                    <input type="checkbox" id="isFocused">
+                    <span class="param-name">Окно в фокусе</span>
                 </label>
                 <label class="param-item">
-                    <input type="checkbox" id="isSoundEnabled" checked>
-                    <span class="param-name">Звук</span>
-                    <span class="param-badge">isSoundEnabled</span>
+                    <input type="checkbox" id="isSoundEnabled">
+                    <span class="param-name">Звук включён</span>
                 </label>
                 <label class="param-item">
-                    <input type="checkbox" id="isVideoEnabled" checked>
-                    <span class="param-name">Видео</span>
-                    <span class="param-badge">isVideoEnabled</span>
+                    <input type="checkbox" id="isVideoEnabled">
+                    <span class="param-name">Видео включено</span>
                 </label>
             </div>
         </div>
     </div>
 
-    <div class="tab-content" id="historyTab" style="display: none;">
+    <div class="tab-content" id="historyTab" hidden>
         <span class="filter-label">Фильтры</span>
         <div class="history-filters">
             <label class="filter-item">
                 <input type="checkbox" id="filterConfirm" checked>
-                <span class="filter-badge type-confirm">ПРОВЕРКА</span>
+                <span>Проверка</span>
             </label>
             <label class="filter-item">
                 <input type="checkbox" id="filterInvolvement" checked>
-                <span class="filter-badge type-involvement">Присутствие</span>
+                <span>Присутствие</span>
             </label>
         </div>
         <div class="history-header">
-            <span>Последние действия</span>
-            <button id="clearBtn" class="btn btn-clear">Очистить</button>
+            <span id="historyCount">Нажатий в истории: 0</span>
+            <button id="clearBtn" class="btn btn-clear" disabled>Очистить</button>
         </div>
+        <p class="form-message is-error" id="historyMessage" role="status"></p>
         <div id="historyList" class="history-list">
-            <p class="empty-message">Нет записей</p>
+            <p class="empty-message">Загружаем историю…</p>
         </div>
     </div>
 
@@ -153,6 +166,7 @@
         <span>github.com/exerayy</span>
     </div>
 </div>
+<script src="settings.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

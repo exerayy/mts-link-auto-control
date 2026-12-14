@@ -1,193 +1,126 @@
-(function() {
+(function () {
     'use strict';
 
-    const MS_IN_SECOND = 1000;
-    const DEFAULT_INTERVAL_SEC = 30;
-    const MIN_SLEEP_BEFORE_CLOSE_MS = 1000;
-    const MAX_SLEEP_BEFORE_CLOSE_MS = 3000;
-
-    const getTime = () => {
-        const now = new Date();
-        return now.toLocaleTimeString('ru-RU', { hour12: false });
-    };
-
-    const getDateTime = () => {
-        const now = new Date();
-        return now.toLocaleString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false
-        });
-    };
-
-    const saveConfirmation = () => {
-        chrome.storage.local.get({ confirmations: [] }, (data) => {
-            const confirmations = data.confirmations;
-            confirmations.push({
-                time: getDateTime(),
-                type: 'confirm'
-            });
-            if (confirmations.length > 100) {
-                confirmations.shift();
-            }
-            chrome.storage.local.set({ confirmations });
-        });
-    };
-
-    const saveSuccessClose = () => {
-        chrome.storage.local.get({ confirmations: [] }, (data) => {
-            const confirmations = data.confirmations;
-            confirmations.push({
-                time: getDateTime(),
-                type: 'success'
-            });
-            if (confirmations.length > 100) {
-                confirmations.shift();
-            }
-            chrome.storage.local.set({ confirmations });
-        });
-    };
-
-    const randomSleep = (minMs, maxMs) => {
-        const delay = Math.random() * (maxMs - minMs) + minMs;
-        return new Promise(resolve => setTimeout(resolve, delay));
-    };
-
-    const checkAndHandle = async () => {
-        const confirmButton = document.querySelector(
-            '[data-testid="AttentionControlModal.action.submit.Button"]'
-        );
-        console.log(`[${getTime()}] Поиск кнопки подтверждения:`, confirmButton);
-
-        if (!confirmButton) {
-            return;
-        }
-        confirmButton.click();
-        saveConfirmation();
-        console.log(`[${getTime()}] ✅ Присутствие подтверждено`);
-
-        await randomSleep(MIN_SLEEP_BEFORE_CLOSE_MS, MAX_SLEEP_BEFORE_CLOSE_MS);
-
-        const successModal = document.querySelector(
-            '[data-testid="AttentionControlSuccessModal"]'
-        );
-
-        console.log(`[${getTime()}] Поиск окна успеха:`, successModal);
-
-        if (successModal) {
-            const closeButton = successModal.querySelector('button');
-            console.log(`[${getTime()}] Поиск кнопки закрыть:`, closeButton);
-
-            if (closeButton) {
-                closeButton.click();
-                saveSuccessClose();
-                console.log(`[${getTime()}] ✅ Окно успеха закрыто`);
-            }
-        }
-    };
-
-    // Отправка настроек в MAIN world (для interceptor.js)
-    const sendSettingsToInterceptor = () => {
-        chrome.storage.local.get({
-            modifyBody: true,
-            isFocused: true,
-            isSoundEnabled: true,
-            isVideoEnabled: false
-        }, (data) => {
-            window.postMessage({
-                type: 'MTS_LINK_SETTINGS',
-                modifyBody: data.modifyBody,
-                isFocused: data.isFocused,
-                isSoundEnabled: data.isSoundEnabled,
-                isVideoEnabled: data.isVideoEnabled
-            }, '*');
-
-            console.log(`[${getTime()}] Настройки отправлены в interceptor:`, {
-                modifyBody: data.modifyBody,
-                isFocused: data.isFocused,
-                isSoundEnabled: data.isSoundEnabled,
-                isVideoEnabled: data.isVideoEnabled
-            });
-        });
-    };
-
-    let intervalSeconds = DEFAULT_INTERVAL_SEC;
+    const CONFIRM_BUTTON = '[data-testid="AttentionControlModal.action.submit.Button"]';
+    const SUCCESS_MODAL = '[data-testid="AttentionControlSuccessModal"]';
+    const SUCCESS_TIMEOUT_MS = 5000;
+    let settings;
     let intervalId;
+    let currentCheck;
 
-    function setCheckInterval(seconds) {
-        const valid = Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600;
-        const newInterval = valid ? seconds : DEFAULT_INTERVAL_SEC;
-        if (intervalId !== undefined && intervalSeconds === newInterval) {
-            return;
-        }
-
-        clearInterval(intervalId);
-        intervalSeconds = newInterval;
-        intervalId = setInterval(checkAndHandle, intervalSeconds * MS_IN_SECOND);
-        console.log(`[${getTime()}] Интервал проверки: ${intervalSeconds} сек`);
+    function recordHistory(type) {
+        chrome.runtime.sendMessage({ action: 'appendHistory', type }).catch(error => {
+            console.warn('Не удалось передать запись в историю:', error);
+        });
     }
 
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes.interval) {
-            setCheckInterval(changes.interval.newValue);
+    function waitForSuccess(signal) {
+        const modal = document.querySelector(SUCCESS_MODAL);
+        if (modal || signal.aborted) {
+            return Promise.resolve(modal);
         }
-    });
 
-    chrome.storage.local.get({ interval: DEFAULT_INTERVAL_SEC }, (data) => {
-        if (intervalId === undefined) {
-            setCheckInterval(data.interval);
-        }
-    });
-
-    // Обработчик сообщений от popup
-    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request.action === 'updateBodySettings') {
-            // Сохраняем настройки в storage
-            chrome.storage.local.set({
-                modifyBody: request.modifyBody,
-                isFocused: request.isFocused,
-                isSoundEnabled: request.isSoundEnabled,
-                isVideoEnabled: request.isVideoEnabled
-            }, () => {
-                // Отправляем настройки в MAIN world
-                sendSettingsToInterceptor();
-                console.log(`[${getTime()}] Настройки body обновлены:`, request);
-                sendResponse({ success: true });
+        return new Promise(resolve => {
+            const finish = result => {
+                observer.disconnect();
+                clearTimeout(timeout);
+                signal.removeEventListener('abort', abort);
+                resolve(result);
+            };
+            const abort = () => finish(null);
+            const observer = new MutationObserver(() => {
+                const result = document.querySelector(SUCCESS_MODAL);
+                if (result) finish(result);
             });
+            const timeout = setTimeout(abort, SUCCESS_TIMEOUT_MS);
+            signal.addEventListener('abort', abort, { once: true });
+            observer.observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+                attributeFilter: ['data-testid']
+            });
+        });
+    }
+
+    async function checkAndHandle() {
+        if (settings.paused || currentCheck || document.querySelector(SUCCESS_MODAL)) return;
+
+        const confirmButton = document.querySelector(CONFIRM_BUTTON);
+        if (!confirmButton || confirmButton.disabled) return;
+
+        const check = new AbortController();
+        currentCheck = check;
+        try {
+            confirmButton.click();
+            recordHistory('confirm');
+
+            const successModal = await waitForSuccess(check.signal);
+            if (!successModal || check.signal.aborted) return;
+
+            recordHistory('confirmed');
+            const closeButton = successModal.querySelector('button:not(:disabled)');
+            if (closeButton) {
+                closeButton.click();
+                recordHistory('success');
+            }
+        } finally {
+            currentCheck = undefined;
+        }
+    }
+
+    function applySettings(updated) {
+        const previous = settings;
+        settings = {
+            ...updated,
+            interval: isValidInterval(updated.interval) ? updated.interval : DEFAULT_SETTINGS.interval
+        };
+
+        if (!previous || previous.paused !== settings.paused || previous.interval !== settings.interval) {
+            clearInterval(intervalId);
+            intervalId = undefined;
+            if (settings.paused) {
+                currentCheck?.abort();
+            } else {
+                intervalId = setInterval(checkAndHandle, settings.interval * 1000);
+            }
+        }
+
+        const bodyKeys = ['modifyBody', 'isFocused', 'isSoundEnabled', 'isVideoEnabled'];
+        if (!previous || bodyKeys.some(key => previous[key] !== settings[key])) {
+            window.postMessage({
+                type: 'MTS_LINK_SETTINGS',
+                modifyBody: settings.modifyBody,
+                isFocused: settings.isFocused,
+                isSoundEnabled: settings.isSoundEnabled,
+                isVideoEnabled: settings.isVideoEnabled
+            }, location.origin);
+        }
+    }
+
+    const settingsReady = watchSettings(applySettings).catch(error => {
+        console.warn('Не удалось загрузить настройки автопроверки:', error);
+    });
+
+    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        if (request?.action !== 'getStatus') return;
+
+        const reply = () => sendResponse({
+            isActive: intervalId !== undefined,
+            paused: settings?.paused === true,
+            pageTitle: document.title,
+            interval: settings?.interval ?? DEFAULT_SETTINGS.interval
+        });
+        if (!settings) {
+            settingsReady.then(reply);
             return true;
         }
-
-        if (request.action === 'getStatus') {
-            sendResponse({
-                isActive: intervalId !== undefined,
-                pageTitle: document.title,
-                interval: intervalSeconds
-            });
-        }
+        reply();
     });
 
-    sendSettingsToInterceptor();
-
-    window.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'MTS_LINK_INVOLVEMENT_CHANGED') {
-            chrome.storage.local.get({ confirmations: [] }, (data) => {
-                const confirmations = data.confirmations;
-                confirmations.push({
-                    time: event.data.time,
-                    type: 'involvement',
-                    details: event.data.settings
-                });
-                if (confirmations.length > 100) {
-                    confirmations.shift();
-                }
-                chrome.storage.local.set({ confirmations });
-            });
+    window.addEventListener('message', event => {
+        if (event.source === window && event.origin === location.origin &&
+            settings?.modifyBody && event.data?.type === 'MTS_LINK_INVOLVEMENT_CHANGED') {
+            recordHistory('involvement');
         }
     });
-
-    console.log(`[${getTime()}] MTS-Link Auto Control запущен`);
 })();

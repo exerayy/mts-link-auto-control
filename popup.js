@@ -1,68 +1,105 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const historyList = document.getElementById('historyList');
-    const confirmBadge = document.getElementById('confirmBadge'); // Изменено с confirmCount
-    const clearBtn = document.getElementById('clearBtn');
-    const intervalInput = document.getElementById('intervalInput');
-    const saveIntervalBtn = document.getElementById('saveIntervalBtn');
-    const modifyBodyToggle = document.getElementById('modifyBodyToggle');
-    const bodyParams = document.getElementById('bodyParams');
-    const isFocused = document.getElementById('isFocused');
-    const isSoundEnabled = document.getElementById('isSoundEnabled');
-    const isVideoEnabled = document.getElementById('isVideoEnabled');
-    const tabBtns = document.querySelectorAll('.tab-btn');
-    const tabContents = document.querySelectorAll('.tab-content');
-    const statusIndicator = document.getElementById('statusIndicator');
-    const statusText = document.getElementById('statusText');
-    const statusInterval = document.getElementById('statusInterval');
-    const eventNameElement = document.getElementById('eventName');
-    const themeToggle = document.getElementById('themeToggle');
     const STATUS_REFRESH_MS = 2000;
     const STATUS_RESPONSE_TIMEOUT_MS = 1000;
+    const byId = id => document.getElementById(id);
+    const statusIndicator = byId('statusIndicator');
+    const statusText = byId('statusText');
+    const statusInterval = byId('statusInterval');
+    const eventName = byId('eventName');
+    const statusTabs = byId('statusTabs');
+    const statusTabCount = byId('statusTabCount');
+    const statusTabList = byId('statusTabList');
+    const statusMessage = byId('statusMessage');
+    const pauseBtn = byId('pauseBtn');
+    const intervalInput = byId('intervalInput');
+    const intervalMessage = byId('intervalMessage');
+    const bodyMessage = byId('bodyMessage');
+    const bodyParams = byId('bodyParams');
+    const themeToggle = byId('themeToggle');
+    const bodyInputs = ['modifyBody', 'isFocused', 'isSoundEnabled', 'isVideoEnabled'].map(key => [
+        key, byId(key === 'modifyBody' ? 'modifyBodyToggle' : key)
+    ]);
+
+    let settings;
     let statusesByTab = new Map();
     let invalidatedTabs;
+    let statusLoaded = false;
+    let renderedTabList = '';
 
-    chrome.storage.local.get({ darkTheme: false }, (data) => {
-        if (data.darkTheme) {
-            document.body.classList.add('dark-theme');
-            themeToggle.checked = true;
-        }
-    });
+    function renderTabList(paused) {
+        statusTabs.hidden = statusesByTab.size < 2;
+        if (statusTabs.hidden) statusTabs.open = false;
 
-    themeToggle.addEventListener('change', () => {
-        const isDark = themeToggle.checked;
-        document.body.classList.toggle('dark-theme', isDark);
-        chrome.storage.local.set({ darkTheme: isDark });
-    });
+        const tabs = statusTabs.hidden ? [] : [...statusesByTab];
+        const signature = JSON.stringify([paused, tabs]);
+        if (renderedTabList === signature) return;
+        renderedTabList = signature;
+        statusTabCount.textContent = `Вкладки МТС Линк · ${tabs.length}`;
+
+        statusTabList.replaceChildren(...tabs.map(([tabId, tab]) => {
+            const item = document.createElement('li');
+            const button = document.createElement('button');
+            const title = document.createElement('strong');
+            const detail = document.createElement('span');
+            title.textContent = tab.pageTitle || 'МТС Линк';
+            title.title = title.textContent;
+            detail.textContent = paused || tab.paused ? 'На паузе' :
+                tab.isActive ? `Запущена · ${tab.interval} сек.` : 'Не запущена';
+            button.type = 'button';
+            button.append(title, detail);
+            button.addEventListener('click', async () => {
+                statusMessage.textContent = '';
+                try {
+                    const target = await chrome.tabs.update(tabId, { active: true });
+                    await chrome.windows.update(target.windowId, { focused: true });
+                } catch {
+                    statusMessage.textContent = 'Не удалось открыть вкладку МТС Линк.';
+                }
+            });
+            item.append(button);
+            return item;
+        }));
+    }
 
     function renderStatus() {
-        const activeStatuses = [...statusesByTab.values()].filter(status => status.isActive);
-        const singleStatus = activeStatuses.length === 1 ? activeStatuses[0] : null;
-        const interval = singleStatus ? `Интервал: ${singleStatus.interval} сек.` : '';
-        const title = singleStatus?.pageTitle || '';
-        let label = 'Нет ответа от вкладок МТС Линк';
+        const paused = settings?.paused === true;
+        const statuses = [...statusesByTab.values()];
+        const active = statuses.filter(status => status.isActive);
+        const singleActive = active.length === 1 ? active[0] : null;
+        const singleTab = statuses.length === 1 ? statuses[0] : null;
+        let label = 'Проверяем вкладки…';
+        let indicator = 'loading';
 
-        if (activeStatuses.length > 1) {
-            label = `Автопроверка запущена · вкладок: ${activeStatuses.length}`;
-        } else if (singleStatus) {
-            label = 'Автопроверка запущена';
-        } else if (statusesByTab.size > 0) {
-            label = 'Автопроверка не запущена';
+        if (paused) {
+            label = 'На паузе';
+            indicator = 'paused';
+        } else if (active.length > 0) {
+            label = 'Запущена';
+            indicator = 'active';
+        } else if (statusLoaded) {
+            label = statuses.length ? 'Не запущена' : 'Нет ответа от вкладок';
+            indicator = 'inactive';
         }
 
-        statusIndicator.className = `status-indicator ${activeStatuses.length ? 'active' : 'inactive'}`;
-        if (statusText.textContent !== label) {
-            statusText.textContent = label;
+        statusIndicator.className = `status-indicator ${indicator}`;
+        if (statusText.textContent !== label) statusText.textContent = label;
+        let detail = '';
+        if (!paused && singleActive && singleTab) {
+            detail = `Интервал: ${singleActive.interval} сек.`;
+        } else if (!paused && active.length > 0 && active.length < statuses.length) {
+            detail = `Активно: ${active.length} из ${statuses.length}`;
         }
-        statusInterval.textContent = interval;
-        eventNameElement.textContent = title;
-        eventNameElement.title = title;
+        statusInterval.textContent = detail;
+        const title = singleTab?.pageTitle || '';
+        eventName.textContent = title;
+        eventName.title = title;
+        renderTabList(paused);
     }
 
     async function refreshStatus() {
         const responses = new Map();
         invalidatedTabs = new Set();
         let timeoutId;
-
         try {
             const tabs = await chrome.tabs.query({});
             const readyTabs = tabs.filter(tab =>
@@ -72,9 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const requests = readyTabs.map(async tab => {
                 try {
                     const status = await chrome.tabs.sendMessage(tab.id, { action: 'getStatus' });
-                    if (typeof status?.isActive === 'boolean') {
-                        responses.set(tab.id, status);
-                    }
+                    if (typeof status?.isActive === 'boolean') responses.set(tab.id, status);
                 } catch {
                     // В обычных вкладках нет скрипта расширения.
                 }
@@ -91,191 +126,200 @@ document.addEventListener('DOMContentLoaded', () => {
             clearTimeout(timeoutId);
         }
 
-        for (const tabId of invalidatedTabs) {
-            responses.delete(tabId);
-        }
+        for (const tabId of invalidatedTabs) responses.delete(tabId);
         invalidatedTabs = undefined;
         // Запоздалые ответы не меняют уже отображённый результат.
         statusesByTab = new Map(responses);
+        statusLoaded = true;
         renderStatus();
         setTimeout(refreshStatus, STATUS_REFRESH_MS);
     }
 
     function invalidateStatus(tabId) {
         invalidatedTabs?.add(tabId);
-        if (statusesByTab.delete(tabId)) {
-            renderStatus();
-        }
+        if (statusesByTab.delete(tabId)) renderStatus();
     }
 
     chrome.tabs.onRemoved.addListener(invalidateStatus);
     chrome.tabs.onUpdated.addListener((tabId, changes) => {
-        if (changes.status === 'loading' || changes.discarded || changes.frozen) {
-            invalidateStatus(tabId);
+        if (changes.status === 'loading' || changes.discarded || changes.frozen) invalidateStatus(tabId);
+    });
+
+    watchSettings(updated => {
+        const previous = settings;
+        settings = updated;
+        if (!previous || previous.interval !== updated.interval) {
+            intervalInput.value = isValidInterval(updated.interval) ? updated.interval : DEFAULT_SETTINGS.interval;
+        }
+        pauseBtn.textContent = updated.paused ? 'Возобновить' : 'Приостановить';
+        themeToggle.checked = updated.darkTheme;
+        document.body.classList.toggle('dark-theme', updated.darkTheme);
+        bodyParams.hidden = !updated.modifyBody;
+        for (const [key, input] of bodyInputs) input.checked = updated[key];
+
+        if (!previous) {
+            for (const control of [pauseBtn, themeToggle, intervalInput, byId('saveIntervalBtn'), byId('modifyBodyToggle')]) {
+                control.disabled = false;
+            }
+        }
+        renderStatus();
+    }).catch(error => {
+        statusMessage.textContent = 'Не удалось загрузить общие настройки.';
+        console.warn(error);
+    });
+
+    pauseBtn.addEventListener('click', async () => {
+        statusMessage.textContent = '';
+        pauseBtn.disabled = true;
+        try {
+            await chrome.storage.local.set({ paused: !settings.paused });
+        } catch {
+            statusMessage.textContent = 'Не удалось изменить состояние автопроверки.';
+        } finally {
+            pauseBtn.disabled = false;
         }
     });
 
-    // Табы
-    tabBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            const tab = btn.dataset.tab;
-
-            tabBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-
-            tabContents.forEach(content => {
-                content.classList.remove('active');
-                content.style.display = 'none';
-            });
-
-            const targetTab = document.getElementById(tab + 'Tab');
-            targetTab.classList.add('active');
-            targetTab.style.display = 'block';
-        });
+    themeToggle.addEventListener('change', async () => {
+        statusMessage.textContent = '';
+        try {
+            await chrome.storage.local.set({ darkTheme: themeToggle.checked });
+        } catch {
+            themeToggle.checked = settings.darkTheme;
+            statusMessage.textContent = 'Не удалось сохранить тему.';
+        }
     });
 
-    chrome.storage.local.get({
-        interval: 30,
-        modifyBody: false,
-        isFocused: true,
-        isSoundEnabled: true,
-        isVideoEnabled: true
-    }, (data) => {
-        intervalInput.value = data.interval;
-        modifyBodyToggle.checked = data.modifyBody;
-        isFocused.checked = data.isFocused;
-        isSoundEnabled.checked = data.isSoundEnabled;
-        isVideoEnabled.checked = data.isVideoEnabled;
-        bodyParams.style.display = data.modifyBody ? 'block' : 'none';
-    });
-
-    // Переключение видимости параметров
-    modifyBodyToggle.addEventListener('change', () => {
-        bodyParams.style.display = modifyBodyToggle.checked ? 'block' : 'none';
-        saveBodySettings();
-    });
-
-    // Сохранение настроек body при изменении любой галочки
-    [isFocused, isSoundEnabled, isVideoEnabled].forEach(checkbox => {
-        checkbox.addEventListener('change', saveBodySettings);
-    });
-
-    function saveBodySettings() {
-        chrome.storage.local.set({
-            modifyBody: modifyBodyToggle.checked,
-            isFocused: isFocused.checked,
-            isSoundEnabled: isSoundEnabled.checked,
-            isVideoEnabled: isVideoEnabled.checked
-        }, () => {
-            // Отправляем обновление в content script
-            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-                if (tabs[0]) {
-                    chrome.tabs.sendMessage(tabs[0].id, {
-                        action: 'updateBodySettings',
-                        modifyBody: modifyBodyToggle.checked,
-                        isFocused: isFocused.checked,
-                        isSoundEnabled: isSoundEnabled.checked,
-                        isVideoEnabled: isVideoEnabled.checked
-                    });
-                }
-            });
+    for (const [key, input] of bodyInputs) {
+        input.addEventListener('change', async () => {
+            bodyMessage.textContent = '';
+            try {
+                await chrome.storage.local.set({ [key]: input.checked });
+            } catch {
+                input.checked = settings[key];
+                bodyMessage.textContent = 'Не удалось сохранить настройку.';
+            }
         });
     }
 
-    // Сохраняем интервал
-    saveIntervalBtn.addEventListener('click', async () => {
-        const newInterval = intervalInput.valueAsNumber;
-        if (!Number.isInteger(newInterval) || newInterval < 1 || newInterval > 3600) {
+    function showIntervalMessage(text, error = false) {
+        intervalMessage.textContent = text;
+        intervalMessage.classList.toggle('is-error', error);
+    }
+
+    intervalInput.addEventListener('input', () => {
+        intervalInput.removeAttribute('aria-invalid');
+        showIntervalMessage('');
+    });
+    byId('intervalForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const seconds = intervalInput.valueAsNumber;
+        if (!isValidInterval(seconds)) {
+            intervalInput.setAttribute('aria-invalid', 'true');
+            showIntervalMessage('Введите целое число от 1 до 3600.', true);
+            intervalInput.focus();
+            return;
+        }
+        try {
+            await chrome.storage.local.set({ interval: seconds });
+            showIntervalMessage('Интервал сохранён для всех вкладок.');
+        } catch {
+            showIntervalMessage('Не удалось сохранить интервал.', true);
+        }
+    });
+
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+    for (const button of tabButtons) {
+        button.addEventListener('click', () => {
+            for (const other of tabButtons) {
+                other.classList.toggle('active', other === button);
+                other.setAttribute('aria-pressed', String(other === button));
+            }
+            for (const content of tabContents) content.hidden = content.id !== button.dataset.tab + 'Tab';
+        });
+    }
+
+    const historyList = byId('historyList');
+    const historyCount = byId('historyCount');
+    const historyMessage = byId('historyMessage');
+    const clearBtn = byId('clearBtn');
+    const filterConfirm = byId('filterConfirm');
+    const filterInvolvement = byId('filterInvolvement');
+    const historyTypes = new Map([
+        ['confirm', ['↳', 'Кнопка нажата']],
+        ['confirmed', ['✓', 'Сайт показал подтверждение']],
+        ['success', ['×', 'Нажата кнопка закрытия']],
+        ['involvement', ['↔', 'Изменён запрос присутствия']]
+    ]);
+    let history;
+    let clearingHistory = false;
+
+    function renderHistory() {
+        if (!history) return;
+        clearBtn.disabled = clearingHistory || !history.length;
+        historyCount.textContent = `Нажатий в истории: ${history.filter(item => item?.type === 'confirm').length}`;
+        const visible = history.filter(item =>
+            item?.type === 'involvement' ? filterInvolvement.checked : filterConfirm.checked
+        ).reverse();
+
+        if (!visible.length) {
+            const empty = document.createElement('p');
+            empty.className = 'empty-message';
+            empty.textContent = history.length ? 'Нет записей по выбранным фильтрам' : 'Записей пока нет';
+            historyList.replaceChildren(empty);
             return;
         }
 
-        const message = document.createElement('div');
-        message.className = 'saved-message show';
+        historyList.replaceChildren(...visible.map(item => {
+            const row = document.createElement('div');
+            const icon = document.createElement('span');
+            const time = document.createElement('span');
+            const type = document.createElement('span');
+            const [symbol, text] = historyTypes.get(item?.type) ?? ['?', 'Неизвестная запись'];
+            row.className = 'history-item';
+            icon.className = item?.type === 'confirmed' ? 'history-icon confirmed' : 'history-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = symbol;
+            time.className = 'history-time';
+            time.textContent = typeof item?.time === 'string' ? item.time : '—';
+            time.title = time.textContent;
+            type.textContent = text;
+            row.append(icon, type, time);
+            return row;
+        }));
+    }
+
+    function updateHistory(entries) {
+        history = Array.isArray(entries) ? entries : [];
+        renderHistory();
+    }
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.confirmations) updateHistory(changes.confirmations.newValue);
+    });
+    chrome.storage.local.get({ confirmations: [] }).then(data => {
+        if (!history) updateHistory(data.confirmations);
+    }).catch(() => {
+        historyList.textContent = 'Не удалось загрузить историю.';
+    });
+    filterConfirm.addEventListener('change', renderHistory);
+    filterInvolvement.addEventListener('change', renderHistory);
+    clearBtn.addEventListener('click', async () => {
+        if (!confirm('Очистить всю историю?')) return;
+        clearingHistory = true;
+        clearBtn.disabled = true;
+        historyMessage.textContent = '';
         try {
-            await chrome.storage.local.set({ interval: newInterval });
-            message.textContent = '✓ Интервал сохранён';
-        } catch (error) {
-            console.warn('Не удалось сохранить интервал:', error);
-            message.textContent = 'Не удалось сохранить интервал';
-        }
-        saveIntervalBtn.parentElement.appendChild(message);
-        setTimeout(() => message.remove(), 2000);
-    });
-
-    // Загружаем и отображаем историю
-    const loadHistory = () => {
-        chrome.storage.local.get({ confirmations: [] }, (data) => {
-            const confirmations = data.confirmations;
-            const confirms = confirmations.filter(c => c.type === 'confirm').length;
-
-            // Обновляем счетчик в бейдже
-            if (confirmBadge) {
-                confirmBadge.textContent = confirms;
-            }
-
-            if (confirmations.length === 0) {
-                historyList.innerHTML = '<p class="empty-message">Нет записей</p>';
-                return;
-            }
-
-            const filterConfirm = document.getElementById('filterConfirm');
-            const filterInvolvement = document.getElementById('filterInvolvement');
-
-            const filtered = confirmations.filter(item => {
-                if (item.type === 'confirm' && !filterConfirm.checked) return false;
-                if (item.type === 'involvement' && !filterInvolvement.checked) return false;
-                return true;
-            });
-
-            const reversed = [...filtered].reverse();
-            historyList.innerHTML = reversed.map(item => {
-                let icon, typeClass, typeText;
-
-                switch(item.type) {
-                    case 'confirm':
-                        icon = '✅';
-                        typeClass = 'type-confirm';
-                        typeText = 'Проверка';
-                        break;
-                    case 'involvement':
-                        icon = '📡';
-                        typeClass = 'type-involvement';
-                        typeText = 'Статус присутствия';
-                        break;
-                    case 'success':
-                        icon = '🔵';
-                        typeClass = 'type-success';
-                        typeText = 'Закрытие';
-                        break;
-                    default:
-                        icon = '❓';
-                        typeClass = 'type-unknown';
-                        typeText = 'Unknown';
-                }
-
-                return `
-                    <div class="history-item">
-                        <span class="history-icon">${icon}</span>
-                        <span class="history-time">${item.time}</span>
-                        <span class="history-type ${typeClass}">${typeText}</span>
-                    </div>
-                `;
-            }).join('');
-        });
-    };
-
-    clearBtn.addEventListener('click', () => {
-        if (confirm('Очистить всю историю?')) {
-            chrome.storage.local.set({ confirmations: [] }, () => {
-                loadHistory();
-            });
+            const result = await chrome.runtime.sendMessage({ action: 'clearHistory' });
+            if (!result?.ok) throw new Error('History was not cleared');
+        } catch {
+            historyMessage.textContent = 'Не удалось очистить историю.';
+        } finally {
+            clearingHistory = false;
+            renderHistory();
         }
     });
-
-    loadHistory();
-    document.getElementById('filterConfirm').addEventListener('change', loadHistory);
-    document.getElementById('filterInvolvement').addEventListener('change', loadHistory);
-    setInterval(loadHistory, 2000);
 
     refreshStatus();
 });

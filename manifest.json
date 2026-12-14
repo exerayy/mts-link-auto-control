@@ -14,6 +14,9 @@
     "default_popup": "popup.html",
     "default_title": "MTS-Link Auto Control"
   },
+  "background": {
+    "service_worker": "history.js"
+  },
   "content_scripts": [
     {
       "matches": ["https://*.mts-link.ru/*"],
@@ -23,7 +26,7 @@
     },
     {
       "matches": ["https://*.mts-link.ru/*"],
-      "js": ["content.js"],
+      "js": ["settings.js", "content.js"],
       "run_at": "document_end"
     }
   ],
