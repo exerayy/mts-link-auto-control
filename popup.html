@@ -50,9 +50,9 @@
                     <span class="status-value" id="statusText" role="status">Проверяем вкладки…</span>
                 </div>
                 <span class="status-detail" id="statusInterval"></span>
-                <span class="status-detail" id="eventName"></span>
             </div>
-            <button type="button" class="btn btn-secondary" id="pauseBtn" disabled>Приостановить</button>
+            <button type="button" class="btn btn-accent" id="pauseBtn" disabled>Приостановить</button>
+            <span class="status-detail status-page-title" id="eventName"></span>
         </div>
         <details class="status-tabs" id="statusTabs" hidden>
             <summary id="statusTabCount">Вкладки МТС Линк</summary>
@@ -82,7 +82,7 @@
         </button>
     </div>
 
-    <div class="tab-content" id="settingsTab">
+    <div class="tab-content settings-panel" id="settingsTab">
         <p class="setting-hint common-settings">Настройки общие для всех вкладок МТС Линк.</p>
         <div class="setting-group">
             <div class="setting-header">
@@ -96,9 +96,11 @@
             </div>
             <form id="intervalForm" novalidate>
                 <div class="interval-control">
-                    <input type="number" id="intervalInput" min="1" max="3600" step="1" aria-label="Интервал проверки в секундах" aria-describedby="intervalMessage" disabled>
-                    <span class="unit" aria-hidden="true">секунд</span>
-                    <button id="saveIntervalBtn" class="btn btn-primary" type="submit" disabled>Применить</button>
+                    <label class="interval-field">
+                        <input type="number" id="intervalInput" min="1" max="3600" step="1" aria-label="Интервал проверки в секундах" aria-describedby="intervalMessage" disabled>
+                        <span class="unit" aria-hidden="true">сек.</span>
+                    </label>
+                    <button id="saveIntervalBtn" class="btn btn-accent" type="submit" disabled>Применить</button>
                 </div>
                 <p class="form-message" id="intervalMessage" role="status"></p>
             </form>
